@@ -48,8 +48,12 @@ export function DevUI({
   countries,
 }: DevUIProps) {
   const [minimized, setMinimized] = useState(false);
-  const [open, setOpen] = useState(false);
   const location = useLocation();
+  // The DevUI lives in the root layout, so plain open state would survive
+  // navigation. Remember which location the menu was opened at instead: any
+  // navigation (including the redirect after switching user) closes it.
+  const [openAtKey, setOpenAtKey] = useState<string | null>(null);
+  const open = openAtKey === location.key;
   if (minimized) {
     return (
       <div className="fixed bottom-4 right-4 z-50">
@@ -101,7 +105,7 @@ export function DevUI({
             size="sm"
             variant="outline"
             className="w-full justify-between"
-            onClick={() => setOpen(!open)}
+            onClick={() => setOpenAtKey(open ? null : location.key)}
           >
             Switch user
             <ChevronDown
