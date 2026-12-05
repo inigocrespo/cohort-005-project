@@ -1,9 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useFetcher } from "react-router";
 import { toast } from "sonner";
-import { MessageSquare, Pencil, Reply, Trash2 } from "lucide-react";
+import {
+  MessageSquare,
+  NotebookPen,
+  Pencil,
+  Reply,
+  Trash2,
+} from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { Textarea } from "~/components/ui/textarea";
 import { UserAvatar } from "~/components/user-avatar";
 import { cn, formatRelativeTime } from "~/lib/utils";
@@ -356,6 +363,7 @@ export function CommentThread({
   canModerate,
   canPost,
   instructorName,
+  notes,
 }: {
   comments: RenderedComment[];
   currentUserId: number | null;
@@ -363,48 +371,122 @@ export function CommentThread({
   canModerate: boolean;
   canPost: boolean;
   instructorName: string;
+  /** The person's private notes, shown as a second tab beside the discussion. */
+  notes?: ReactNode;
 }) {
+  const discussion = (
+    <Discussion
+      comments={comments}
+      currentUserId={currentUserId}
+      canModerate={canModerate}
+      canPost={canPost}
+      instructorName={instructorName}
+    />
+  );
+
+  if (!notes) {
+    return (
+      <Card className="mb-8">
+        <CardContent>
+          <div className="mb-4 flex items-center gap-2">
+            <MessageSquare className="size-5 text-primary" />
+            <h2 className="text-xl font-semibold">
+              Questions &amp; Discussion
+            </h2>
+          </div>
+          {discussion}
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <Card className="mb-8">
-      <CardContent className="p-6">
-        <div className="mb-4 flex items-center gap-2">
-          <MessageSquare className="size-5 text-primary" />
-          <h2 className="text-xl font-semibold">Questions &amp; Discussion</h2>
-        </div>
-
-        {comments.length === 0 ? (
-          <div className="rounded-lg border border-dashed p-6 text-center">
-            <p className="font-medium">Stuck on this lesson?</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Ask here — {instructorName} answers questions in this course.
-              There&apos;s no such thing as a question that&apos;s too basic.
-            </p>
-          </div>
-        ) : (
-          <div className="divide-y">
-            {comments.map((comment) => (
-              <CommentItem
-                key={comment.id}
-                comment={comment}
-                currentUserId={currentUserId}
-                canModerate={canModerate}
-                canPost={canPost}
-                isReply={false}
-              />
-            ))}
-          </div>
-        )}
-
-        {canPost && (
-          <div className="mt-6 border-t pt-6">
-            <CommentForm
-              intent="create-comment"
-              placeholder="Ask a question or share what you found..."
-              submitLabel="Post comment"
-            />
-          </div>
-        )}
+      <CardContent>
+        <Tabs defaultValue="discussion" className="gap-4">
+          <TabsList>
+            <TabsTrigger value="discussion">
+              <MessageSquare />
+              Questions &amp; Discussion
+              {comments.length > 0 && (
+                <span className="text-xs text-muted-foreground">
+                  {comments.length}
+                </span>
+              )}
+            </TabsTrigger>
+            <TabsTrigger value="notes">
+              <NotebookPen />
+              Your notes
+            </TabsTrigger>
+          </TabsList>
+          {/* Both stay mounted so switching tabs keeps an unsaved draft. */}
+          <TabsContent
+            value="discussion"
+            forceMount
+            className="data-[state=inactive]:hidden"
+          >
+            {discussion}
+          </TabsContent>
+          <TabsContent
+            value="notes"
+            forceMount
+            className="data-[state=inactive]:hidden"
+          >
+            {notes}
+          </TabsContent>
+        </Tabs>
       </CardContent>
     </Card>
+  );
+}
+
+function Discussion({
+  comments,
+  currentUserId,
+  canModerate,
+  canPost,
+  instructorName,
+}: {
+  comments: RenderedComment[];
+  currentUserId: number | null;
+  canModerate: boolean;
+  canPost: boolean;
+  instructorName: string;
+}) {
+  return (
+    <>
+      {comments.length === 0 ? (
+        <div className="rounded-lg border border-dashed p-6 text-center">
+          <p className="font-medium">Stuck on this lesson?</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Ask here — {instructorName} answers questions in this course.
+            There&apos;s no such thing as a question that&apos;s too basic.
+          </p>
+        </div>
+      ) : (
+        <div className="divide-y">
+          {comments.map((comment) => (
+            <CommentItem
+              key={comment.id}
+              comment={comment}
+              currentUserId={currentUserId}
+              canModerate={canModerate}
+              canPost={canPost}
+              isReply={false}
+            />
+          ))}
+        </div>
+      )}
+
+      {canPost && (
+        <div className="mt-6 border-t pt-6">
+          <CommentForm
+            intent="create-comment"
+            placeholder="Ask a question or share what you found..."
+            submitLabel="Post comment"
+          />
+        </div>
+      )}
+    </>
   );
 }

@@ -1,0 +1,62 @@
+import { describe, it, expect } from "vitest";
+import { MAX_NOTE_LENGTH } from "~/lib/notes";
+import { describeNoteDraft } from "../index";
+
+describe("describeNoteDraft", () => {
+  it("lets a new note be saved", () => {
+    expect(describeNoteDraft("Remember the cursor", null)).toEqual({
+      length: 19,
+      maxLength: MAX_NOTE_LENGTH,
+      tooLong: false,
+      empty: false,
+      unsaved: true,
+      canSave: true,
+    });
+  });
+
+  it("does not offer to save a note that matches the saved one", () => {
+    const status = describeNoteDraft("Same text", "Same text");
+    expect(status.unsaved).toBe(false);
+    expect(status.canSave).toBe(false);
+  });
+
+  it("offers to save an edited note", () => {
+    const status = describeNoteDraft("Same text, edited", "Same text");
+    expect(status.unsaved).toBe(true);
+    expect(status.canSave).toBe(true);
+  });
+
+  it("treats an empty box with no saved note as unchanged", () => {
+    const status = describeNoteDraft("", null);
+    expect(status.unsaved).toBe(false);
+    expect(status.empty).toBe(true);
+    expect(status.canSave).toBe(false);
+  });
+
+  it("refuses a blank note, even when it differs from the saved one", () => {
+    const status = describeNoteDraft("   \n ", "Old note");
+    expect(status.empty).toBe(true);
+    expect(status.unsaved).toBe(true);
+    expect(status.canSave).toBe(false);
+  });
+
+  it("accepts a note exactly at the limit", () => {
+    const status = describeNoteDraft("a".repeat(MAX_NOTE_LENGTH), null);
+    expect(status.length).toBe(MAX_NOTE_LENGTH);
+    expect(status.tooLong).toBe(false);
+    expect(status.canSave).toBe(true);
+  });
+
+  it("refuses a note one character over the limit", () => {
+    const status = describeNoteDraft("a".repeat(MAX_NOTE_LENGTH + 1), null);
+    expect(status.tooLong).toBe(true);
+    expect(status.canSave).toBe(false);
+  });
+
+  it("ignores surrounding whitespace when checking the limit", () => {
+    const status = describeNoteDraft(` ${"a".repeat(MAX_NOTE_LENGTH)}\n`, null);
+    expect(status.length).toBe(MAX_NOTE_LENGTH);
+    expect(status.tooLong).toBe(false);
+    expect(status.canSave).toBe(true);
+  });
+});
