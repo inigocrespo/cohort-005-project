@@ -357,86 +357,79 @@ function Replies({
   );
 }
 
-export function CommentThread({
-  comments,
-  currentUserId,
-  canModerate,
-  canPost,
-  instructorName,
-  notes,
-}: {
+type DiscussionProps = {
   comments: RenderedComment[];
   currentUserId: number | null;
   /** Owning instructor or admin — may delete anyone's comment. */
   canModerate: boolean;
   canPost: boolean;
   instructorName: string;
+};
+
+export function CommentThread({
+  notes,
+  ...discussionProps
+}: DiscussionProps & {
   /** The person's private notes, shown as a second tab beside the discussion. */
   notes?: ReactNode;
 }) {
-  const discussion = (
-    <Discussion
-      comments={comments}
-      currentUserId={currentUserId}
-      canModerate={canModerate}
-      canPost={canPost}
-      instructorName={instructorName}
-    />
-  );
-
-  if (!notes) {
-    return (
-      <Card className="mb-8">
-        <CardContent>
-          <div className="mb-4 flex items-center gap-2">
-            <MessageSquare className="size-5 text-primary" />
-            <h2 className="text-xl font-semibold">
-              Questions &amp; Discussion
-            </h2>
-          </div>
-          {discussion}
-        </CardContent>
-      </Card>
-    );
-  }
+  const discussion = <Discussion {...discussionProps} />;
+  const commentCount = discussionProps.comments.length;
 
   return (
     <Card className="mb-8">
       <CardContent>
-        <Tabs defaultValue="discussion" className="gap-4">
-          <TabsList>
-            <TabsTrigger value="discussion">
-              <MessageSquare />
-              Questions &amp; Discussion
-              {comments.length > 0 && (
-                <span className="text-xs text-muted-foreground">
-                  {comments.length}
-                </span>
-              )}
-            </TabsTrigger>
-            <TabsTrigger value="notes">
-              <NotebookPen />
-              Your notes
-            </TabsTrigger>
-          </TabsList>
-          {/* Both stay mounted so switching tabs keeps an unsaved draft. */}
-          <TabsContent
-            value="discussion"
-            forceMount
-            className="data-[state=inactive]:hidden"
-          >
+        {notes ? (
+          <Tabs defaultValue="discussion" className="gap-4">
+            <TabsList>
+              <TabsTrigger value="discussion">
+                <DiscussionTitle />
+                {commentCount > 0 && (
+                  <span className="text-xs text-muted-foreground">
+                    {commentCount}
+                  </span>
+                )}
+              </TabsTrigger>
+              <TabsTrigger value="notes">
+                <NotebookPen />
+                Your notes
+              </TabsTrigger>
+            </TabsList>
+            {/* Both stay mounted so switching tabs keeps an unsaved draft. */}
+            <TabsContent
+              value="discussion"
+              forceMount
+              className="data-[state=inactive]:hidden"
+            >
+              {discussion}
+            </TabsContent>
+            <TabsContent
+              value="notes"
+              forceMount
+              className="data-[state=inactive]:hidden"
+            >
+              {notes}
+            </TabsContent>
+          </Tabs>
+        ) : (
+          <>
+            <h2 className="mb-4 flex items-center gap-2 text-xl font-semibold">
+              <DiscussionTitle className="size-5 text-primary" />
+            </h2>
             {discussion}
-          </TabsContent>
-          <TabsContent
-            value="notes"
-            forceMount
-            className="data-[state=inactive]:hidden"
-          >
-            {notes}
-          </TabsContent>
-        </Tabs>
+          </>
+        )}
       </CardContent>
     </Card>
+  );
+}
+
+function DiscussionTitle({ className }: { className?: string }) {
+  return (
+    <>
+      <MessageSquare className={className} />
+      Questions &amp; Discussion
+    </>
   );
 }
 
@@ -446,13 +439,7 @@ function Discussion({
   canModerate,
   canPost,
   instructorName,
-}: {
-  comments: RenderedComment[];
-  currentUserId: number | null;
-  canModerate: boolean;
-  canPost: boolean;
-  instructorName: string;
-}) {
+}: DiscussionProps) {
   return (
     <>
       {comments.length === 0 ? (
