@@ -1,6 +1,7 @@
 import { describeDraft, type NoteDraftStatus } from "./lib/draft";
 
 export type { NoteDraftStatus };
+export { noteBodySchema } from "./lib/body";
 
 /**
  * What the note editor should show for the text in the box: the character

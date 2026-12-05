@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { MAX_NOTE_LENGTH } from "~/lib/notes";
-import { describeNoteDraft } from "../index";
+import { describeNoteDraft, noteBodySchema } from "../index";
 
 describe("describeNoteDraft", () => {
   it("lets a new note be saved", () => {
@@ -8,7 +8,6 @@ describe("describeNoteDraft", () => {
       length: 19,
       maxLength: MAX_NOTE_LENGTH,
       tooLong: false,
-      empty: false,
       unsaved: true,
       canSave: true,
     });
@@ -29,13 +28,11 @@ describe("describeNoteDraft", () => {
   it("treats an empty box with no saved note as unchanged", () => {
     const status = describeNoteDraft("", null);
     expect(status.unsaved).toBe(false);
-    expect(status.empty).toBe(true);
     expect(status.canSave).toBe(false);
   });
 
   it("refuses a blank note, even when it differs from the saved one", () => {
     const status = describeNoteDraft("   \n ", "Old note");
-    expect(status.empty).toBe(true);
     expect(status.unsaved).toBe(true);
     expect(status.canSave).toBe(false);
   });
@@ -58,5 +55,13 @@ describe("describeNoteDraft", () => {
     expect(status.length).toBe(MAX_NOTE_LENGTH);
     expect(status.tooLong).toBe(false);
     expect(status.canSave).toBe(true);
+  });
+
+  it("gives the save action the same verdict as the editor", () => {
+    expect(noteBodySchema.safeParse("  Remember  ").data).toBe("Remember");
+    expect(noteBodySchema.safeParse(" \n ").success).toBe(false);
+    expect(
+      noteBodySchema.safeParse("a".repeat(MAX_NOTE_LENGTH + 1)).success
+    ).toBe(false);
   });
 });
