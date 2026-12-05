@@ -64,4 +64,16 @@ describe("describeNoteDraft", () => {
       noteBodySchema.safeParse("a".repeat(MAX_NOTE_LENGTH + 1)).success
     ).toBe(false);
   });
+
+  it("tells the student why the save action refused a note", () => {
+    expect(noteBodySchema.safeParse(" ").error?.issues[0]?.message).toBe(
+      "Write something before saving your note."
+    );
+    expect(
+      noteBodySchema.safeParse("a".repeat(MAX_NOTE_LENGTH + 1)).error?.issues[0]
+        ?.message
+    ).toBe(
+      `Your note is over ${MAX_NOTE_LENGTH.toLocaleString("en")} characters, so it was not saved.`
+    );
+  });
 });
