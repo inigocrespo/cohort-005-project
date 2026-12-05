@@ -11,17 +11,26 @@ export type LessonNoteData = { body: string; updatedAt: string } | null;
 export function LessonNote({ note }: { note: LessonNoteData }) {
   const fetcher = useFetcher<{ ok: boolean; error?: string }>();
   const [draft, setDraft] = useState(note?.body ?? "");
+  const [submittedDraft, setSubmittedDraft] = useState<string | null>(null);
   const isSaving = fetcher.state !== "idle";
-  const error = fetcher.data?.error;
+  // A save error describes the text that was sent; editing that text clears it.
+  const error = draft === submittedDraft ? fetcher.data?.error : undefined;
   const status = describeNoteDraft(draft, note?.body ?? null);
 
   return (
-    <fetcher.Form method="post" className="space-y-2">
+    <fetcher.Form
+      method="post"
+      className="space-y-2"
+      onSubmit={() => setSubmittedDraft(draft)}
+    >
       <input type="hidden" name="intent" value="save-note" />
       <Textarea
         name="body"
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
+        // The box remounts with the stored note once a save lands, so text
+        // typed while saving would be lost.
+        readOnly={isSaving}
         rows={6}
         placeholder="Jot down what you want to remember from this lesson..."
         aria-label="Your notes on this lesson"
