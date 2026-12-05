@@ -148,7 +148,11 @@
     {
       "files": [
         "app/components/comment-thread.tsx",
+        "app/components/curriculum-sidebar.tsx",
         "app/components/dev-ui.tsx",
+        "app/components/full-lesson.tsx",
+        "app/components/lesson-quiz-section.tsx",
+        "app/components/locked-lesson.tsx",
         "app/components/monaco-markdown-editor.tsx",
         "app/components/notification-feed.tsx",
         "app/components/sidebar.tsx",
@@ -156,6 +160,9 @@
         "app/components/ui/chart.tsx",
         "app/components/youtube-player.tsx",
         "app/lib/comments.server.ts",
+        "app/lib/lesson-quiz.server.ts",
+        "app/lib/lesson-thread.server.ts",
+        "app/lib/lesson-viewer.server.ts",
         "app/lib/notification-feed.knock.ts",
         "app/lib/notifications.fake.server.ts",
         "app/lib/notifications.knock.server.ts",
