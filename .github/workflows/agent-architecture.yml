@@ -1,0 +1,237 @@
+name: Agent — Architecture Review
+
+# A developer asks for an architecture review. It files one spec and its
+# tasks, and it starts nothing.
+#
+# WHAT TRIGGERS IT
+#   Only a person, from the Actions tab or with:
+#     gh workflow run agent-architecture.yml -f focus="app/modules/quiz"
+#   `focus` is optional. Empty means the whole codebase.
+#
+# WHAT IT DOES
+#   The agent follows step 1 (Explore) of the improve-codebase-architecture
+#   skill, picks the single highest-value deepening candidate that no open
+#   `agent:architecture` spec already covers, decides the design questions a
+#   human would have been grilled on, and cuts the work into small tasks.
+#
+#     explore   runs the agent. It reads the code and the open specs, and
+#               hands back a plan. The agent holds no GitHub token.
+#     file      runs no agent. It creates the spec, labelled
+#               `agent:architecture`, then one issue per task, labelled
+#               `spec:<N>` and shaped exactly as the implement-spec queue
+#               reads it (Part of / Position / Depends on / Shape).
+#
+# WHAT IT DOES NOT DO
+#   It never pushes, never opens a pull request, and never applies a trigger
+#   label. Every write uses the built-in GITHUB_TOKEN, not FACTORY_PAT, on
+#   purpose: GitHub does not let anything that token does start another
+#   workflow, so even a mislabelled issue could not start a build.
+#
+#   To build a spec, a person reads it, overrules what they disagree with,
+#   and labels it `agent:implement-spec`. agent-implement-spec.yml then finds
+#   the `spec:<N>` tasks, skips its own decomposition, and works the queue.
+#
+# IF FILING FAILS HALFWAY
+#   Every issue this run already created is closed as "not planned" with a
+#   link to the run, so a half-written queue can never be tagged by mistake.
+#
+# WHAT IT NEEDS
+#   secrets.CLAUDE_CODE_OAUTH_TOKEN — the agent's auth token.
+#   The `agent:architecture` label. The file job creates it if it is missing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      focus:
+        description: "Where to look: a module, subsystem or pain point. Leave blank for the whole codebase."
+        required: false
+        default: ""
+
+# One review at a time, never cancelled. A second run waits, and then its
+# duplicate check sees the spec the first run filed.
+concurrency:
+  group: architecture-review
+  cancel-in-progress: false
+
+jobs:
+  explore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    permissions:
+      contents: read # the checkout
+      issues: read # the open architecture specs
+
+    outputs:
+      outcome: ${{ steps.plan.outputs.outcome }}
+
+    env:
+      GH_REPO: ${{ github.repository }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # The agent walks the history to find hot spots.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Write the inputs
+        env:
+          # The token, before the agent exists. Nothing after this step gets it.
+          GH_TOKEN: ${{ github.token }}
+          # Through env, never pasted into the script: it is free text.
+          FOCUS: ${{ inputs.focus }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/architecture
+          printf '%s\n' "$FOCUS" > /tmp/architecture/focus.txt
+          gh issue list --state open --label "agent:architecture" --limit 100 \
+            --json number,title,body > /tmp/architecture/open-specs.json
+          echo "Focus: ${FOCUS:-(whole codebase)}"
+          echo "Open architecture specs: $(jq -c '[.[].number]' /tmp/architecture/open-specs.json)"
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Review the architecture
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          OUTPUT_DIR: ${{ runner.temp }}/architecture
+        # The plan comes back as plan.json, shaped and validated by
+        # .sandcastle/agent-workflows/architecture/plan-schema.ts, and the
+        # spec's body as spec.md.
+        run: npx tsx .sandcastle/agent-workflows/architecture/architecture.ts
+
+      - name: Read the outcome
+        id: plan
+        run: |
+          set -euo pipefail
+          outcome="$(jq -r '.outcome' "$RUNNER_TEMP/architecture/plan.json")"
+          echo "outcome=$outcome" >> "$GITHUB_OUTPUT"
+          if [ "$outcome" = "nothing-new" ]; then
+            {
+              echo "## Nothing filed"
+              echo ""
+              jq -r '.reason' "$RUNNER_TEMP/architecture/plan.json"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Hand the plan to the file job
+        uses: actions/upload-artifact@v4
+        with:
+          name: architecture-plan
+          path: ${{ runner.temp }}/architecture/
+
+  file:
+    needs: explore
+    if: needs.explore.outputs.outcome == 'spec'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    # No checkout and no agent. It reads the plan as data and writes issues
+    # with the built-in token, which cannot start another workflow.
+    permissions:
+      issues: write
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+    steps:
+      - name: Take the plan from the explore job
+        uses: actions/download-artifact@v4
+        with:
+          name: architecture-plan
+          path: /tmp/architecture
+
+      - name: Check the plan
+        run: |
+          set -euo pipefail
+          plan=/tmp/architecture/plan.json
+          [ -s /tmp/architecture/spec.md ] || { echo "The plan has no spec body." >&2; exit 1; }
+          # The schema already checked all of this. This is the last look
+          # before writing, at the fields the next step relies on.
+          jq -e '
+            .outcome == "spec"
+            and (.spec.title | test("\\S"))
+            and (.tasks | length >= 1)
+            and ([.tasks[].position] | sort == [range(1; (length + 1))])
+            and all(.tasks[]; .shape | IN("service-module", "route-only", "ui-only", "schema-change"))
+          ' "$plan" > /dev/null || { echo "Refusing the plan. Nothing was written." >&2; exit 1; }
+
+      - name: File the spec and its tasks
+        run: |
+          set -euo pipefail
+          plan=/tmp/architecture/plan.json
+          # Every issue this step creates, one number per line, so the
+          # rollback step can close them if anything after fails.
+          : > /tmp/architecture/created.txt
+
+          gh label create "agent:architecture" --color C5DEF5 \
+            --description "Architecture spec filed by the architecture review. Starts nothing" || true
+
+          title="$(jq -r '.spec.title' "$plan")"
+          url="$(gh issue create --title "$title" \
+            --body-file /tmp/architecture/spec.md --label "agent:architecture")"
+          spec="${url##*/}"
+          echo "$spec" >> /tmp/architecture/created.txt
+          echo "Filed spec #$spec"
+
+          # The queue's grouping label. It starts nothing.
+          gh label create "spec:${spec}" --color BFD4F2 \
+            --description "A ticket in the queue for spec #${spec}" || true
+
+          {
+            echo "## Filed spec #$spec — $title"
+            echo ""
+            echo "- Spec: $url"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          total=$(jq '.tasks | length' "$plan")
+          for i in $(jq -r '.tasks | sort_by(.position) | keys[]' "$plan"); do
+            entry="$(jq -c ".tasks | sort_by(.position) | .[$i]" "$plan")"
+            task_title="$(jq -r '.title' <<< "$entry")"
+
+            # The machine-read lines, exactly as the decomposer writes them:
+            # agent-implement-spec.yml's survey parses Position and Depends on.
+            {
+              echo "Part of #${spec}"
+              echo ""
+              echo "Position: $(jq -r '.position' <<< "$entry")"
+              echo "Depends on: $(jq -r '.depends_on | join(", ")' <<< "$entry")"
+              echo "Shape: $(jq -r '.shape' <<< "$entry")"
+              echo ""
+              echo "---"
+              echo ""
+              jq -r '.body' <<< "$entry"
+            } > /tmp/architecture/task-body.md
+
+            task_url="$(gh issue create --title "$task_title" \
+              --body-file /tmp/architecture/task-body.md --label "spec:${spec}")"
+            echo "${task_url##*/}" >> /tmp/architecture/created.txt
+            echo "- Task $(jq -r '.position' <<< "$entry"): $task_url" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+          gh issue comment "$spec" --body \
+            "Filed ${total} tasks, labelled \`spec:${spec}\`. Nothing is tagged. Label this spec \`agent:implement-spec\` to build them. [Logs](${RUN_URL})"
+
+      - name: Roll back on failure
+        if: failure()
+        run: |
+          [ -s /tmp/architecture/created.txt ] || exit 0
+          while read -r n; do
+            gh issue close "$n" --reason "not planned" --comment \
+              "Closed: the architecture review that filed this failed partway, so its queue is incomplete. [Logs](${RUN_URL})" || true
+          done < /tmp/architecture/created.txt
+          echo "## Filing failed — every issue this run created was closed as not planned" >> "$GITHUB_STEP_SUMMARY"
